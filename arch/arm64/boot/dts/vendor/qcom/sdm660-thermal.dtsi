@@ -630,13 +630,13 @@
 		trips {
 			gold_trip: gold-trip {
 				temperature = <50000>;
-				hysteresis = <0>;
+				hysteresis = <3000>;
 				type = "passive";
 			};
 
 			silver_trip: silver-trip {
 				temperature = <53000>;
-				hysteresis = <0>;
+				hysteresis = <3000>;
 				type = "passive";
 			};
 		};
