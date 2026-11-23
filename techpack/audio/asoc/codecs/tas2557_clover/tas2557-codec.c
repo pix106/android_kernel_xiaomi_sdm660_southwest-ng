@@ -42,6 +42,8 @@
 #include "tas2557-core.h"
 #include "tas2557-codec.h"
 
+extern atomic_t tas2557_ref_count;
+
 #define KCONTROL_CODEC
 
 static unsigned int tas2557_codec_read(struct snd_soc_component *pCodec,
@@ -88,6 +90,26 @@ static int tas2557_codec_suspend(struct snd_soc_component *pCodec)
 	mutex_lock(&pTAS2557->codec_lock);
 
 	dev_dbg(pTAS2557->dev, "%s\n", __func__);
+	/*
+	 * A stream can still be open here. If it is running (e.g. compress
+	 * offload playing while the system sleeps), the MI2S clocks keep
+	 * running and the amplifier must stay on. If it is paused, the clocks
+	 * go away during system suspend: power the amplifier down without
+	 * touching the users' references and bring it back on resume.
+	 */
+	pTAS2557->mbSuspendPoweredDown = false;
+	if (pTAS2557->mbPowerUp && READ_ONCE(pTAS2557->mbStreamRunning)) {
+		dev_info(pTAS2557->dev, "%s: stream running, keeping amp on (ref_count %d)\n",
+			 __func__, atomic_read(&tas2557_ref_count));
+	} else if (pTAS2557->mbPowerUp) {
+		dev_info(pTAS2557->dev, "%s: powering amp down (ref_count %d)\n",
+			 __func__, atomic_read(&tas2557_ref_count));
+		pTAS2557->mnSuspendRefCount = atomic_read(&tas2557_ref_count);
+		atomic_set(&tas2557_ref_count, 1);
+		tas2557_enable(pTAS2557, false);
+		atomic_set(&tas2557_ref_count, pTAS2557->mnSuspendRefCount);
+		pTAS2557->mbSuspendPoweredDown = true;
+	}
 	pTAS2557->runtime_suspend(pTAS2557);
 
 	mutex_unlock(&pTAS2557->codec_lock);
@@ -103,6 +125,15 @@ static int tas2557_codec_resume(struct snd_soc_component *pCodec)
 
 	dev_dbg(pTAS2557->dev, "%s\n", __func__);
 	pTAS2557->runtime_resume(pTAS2557);
+
+	if (pTAS2557->mbSuspendPoweredDown) {
+		dev_info(pTAS2557->dev, "%s: powering amp back up (ref_count %d)\n",
+			 __func__, pTAS2557->mnSuspendRefCount);
+		atomic_set(&tas2557_ref_count, 0);
+		tas2557_enable(pTAS2557, true);
+		atomic_set(&tas2557_ref_count, pTAS2557->mnSuspendRefCount);
+		pTAS2557->mbSuspendPoweredDown = false;
+	}
 
 	mutex_unlock(&pTAS2557->codec_lock);
 	return ret;
@@ -153,6 +184,30 @@ static void tas2557_shutdown(struct snd_pcm_substream *substream,
 	dev_dbg(pTAS2557->dev, "%s\n", __func__);
 }
 
+/* May be called in atomic context: only record the playback state. */
+static int tas2557_trigger(struct snd_pcm_substream *substream, int cmd,
+	struct snd_soc_dai *dai)
+{
+	struct tas2557_priv *pTAS2557 = snd_soc_component_get_drvdata(dai->component);
+
+	if (substream->stream != SNDRV_PCM_STREAM_PLAYBACK)
+		return 0;
+
+	switch (cmd) {
+	case SNDRV_PCM_TRIGGER_START:
+	case SNDRV_PCM_TRIGGER_RESUME:
+	case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
+		WRITE_ONCE(pTAS2557->mbStreamRunning, true);
+		break;
+	case SNDRV_PCM_TRIGGER_STOP:
+	case SNDRV_PCM_TRIGGER_SUSPEND:
+	case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
+		WRITE_ONCE(pTAS2557->mbStreamRunning, false);
+		break;
+	}
+	return 0;
+}
+
 static int tas2557_mute(struct snd_soc_dai *dai, int mute)
 {
 	struct snd_soc_component *component = dai->component;
@@ -160,9 +215,17 @@ static int tas2557_mute(struct snd_soc_dai *dai, int mute)
 
 	mutex_lock(&pTAS2557->codec_lock);
 
-	dev_dbg(pTAS2557->dev, "%s\n", __func__);
+	dev_dbg(pTAS2557->dev, "%s: mute %d\n", __func__, mute);
+	/*
+	 * ASoC unmutes on every prepare but mutes only once in hw_free, so
+	 * only forward state changes to the ref-counted tas2557_enable().
+	 */
+	if (pTAS2557->mbDaiUnmuted == !mute)
+		goto out;
+	pTAS2557->mbDaiUnmuted = !mute;
 	tas2557_enable(pTAS2557, !mute);
 
+out:
 	mutex_unlock(&pTAS2557->codec_lock);
 	return 0;
 }
@@ -874,6 +937,7 @@ static struct snd_soc_dai_ops tas2557_dai_ops = {
 	.startup = tas2557_startup,
 	.shutdown = tas2557_shutdown,
 	.digital_mute = tas2557_mute,
+	.trigger = tas2557_trigger,
 	.hw_params = tas2557_hw_params,
 	.prepare = tas2557_prepare,
 	.set_sysclk = tas2557_set_dai_sysclk,

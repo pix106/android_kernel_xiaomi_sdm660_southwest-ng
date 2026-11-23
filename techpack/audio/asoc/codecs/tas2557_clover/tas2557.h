@@ -528,6 +528,15 @@ struct tas2557_priv {
 	/* device is working, but system is suspended */
 	bool mbRuntimeSuspend;
 
+	/* amplifier currently enabled through the DAI digital_mute callback */
+	bool mbDaiUnmuted;
+
+	/* amplifier powered down by codec suspend, to be restored on resume */
+	bool mbSuspendPoweredDown;
+	/* playback stream triggered and not paused/stopped (set from trigger) */
+	bool mbStreamRunning;
+	int mnSuspendRefCount;
+
 	unsigned int mnErrCode;
 
 	/* for configurations with maximum TLimit 0x7fffffff,
