@@ -787,9 +787,20 @@
 &dai_mi2s0 {
 	qcom,msm-mi2s-rx-lines = <1>;
 	qcom,msm-mi2s-tx-lines = <2>;
-	pinctrl-names = "default", "sleep";
-	pinctrl-0 = <&pri_mi2s_mclk_active &pri_mi2s_sck_active &pri_mi2s_ws_active &pri_mi2s_sd0_active &pri_mi2s_sd1_active>;
-	pinctrl-1 = <&pri_mi2s_mclk_sleep &pri_mi2s_sck_sleep &pri_mi2s_ws_sleep &pri_mi2s_sd0_sleep &pri_mi2s_sd1_sleep>;
+};
+&soc {
+	/*
+	 * Let the machine driver switch the MI2S pins in startup/shutdown.
+	 * When attached to dai_mi2s0 itself, snd_soc_suspend() moves them to
+	 * their sleep state on system suspend even while a stream is running,
+	 * which stops MCLK/SCK under the TAS2557 amplifiers.
+	 */
+	cdc_pri_mi2s_gpios: msm_cdc_pinctrl_pri_mi2s {
+		compatible = "qcom,msm-cdc-pinctrl";
+		pinctrl-names = "aud_active", "aud_sleep";
+		pinctrl-0 = <&pri_mi2s_mclk_active &pri_mi2s_sck_active &pri_mi2s_ws_active &pri_mi2s_sd0_active &pri_mi2s_sd1_active>;
+		pinctrl-1 = <&pri_mi2s_mclk_sleep &pri_mi2s_sck_sleep &pri_mi2s_ws_sleep &pri_mi2s_sd0_sleep &pri_mi2s_sd1_sleep>;
+	};
 };
 &tavil_snd {
 	status = "disabled";
@@ -798,6 +809,7 @@
 	status = "okay";
 	qcom,wsa-disable;
 	qcom,wsa-max-devs = <0>;
+	qcom,pri-mi2s-gpios = <&cdc_pri_mi2s_gpios>;
 	qcom,msm-mi2s-ext-mclk = <1>, <0>, <0>, <0>;
 	qcom,msm-mbhc-gnd-swh = <0>;
 	qcom,msm-micbias1-ext-cap;
