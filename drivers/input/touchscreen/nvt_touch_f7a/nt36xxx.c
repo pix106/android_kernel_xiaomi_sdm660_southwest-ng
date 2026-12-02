@@ -1116,7 +1116,7 @@ static irqreturn_t nvt_ts_irq_handler(int32_t irq, void *dev_id)
 
 #if WAKEUP_GESTURE
 	if (bTouchIsAwake == 0) {
-		__pm_wakeup_event(ts->gesture_wakeup, msecs_to_jiffies(5000));
+		__pm_wakeup_event(ts->gesture_wakeup, 5000);
 	}
 #endif
 
