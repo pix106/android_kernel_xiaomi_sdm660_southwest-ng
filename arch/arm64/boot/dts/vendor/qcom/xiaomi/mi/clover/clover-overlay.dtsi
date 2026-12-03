@@ -117,18 +117,6 @@
 		qcom,master-en = <0>;
 	};
 };
-&pm660_vadc {
-	chan@12 {
-		label = "gpio2_adc";
-		reg = <0x12>;
-		qcom,decimation = <2>;
-		qcom,pre-div-channel-scaling = <0>;
-		qcom,calibration-type = "absolute";
-		qcom,scale-function = <0>;
-		qcom,hw-settle-time = <2>;
-		qcom,fast-avg-setup = <0>;
-	};
-};
 &pm660_charger {
 	qcom,battery-data = <&clover_batterydata>;
 	qcom,usb-icl-ua = <2000000>;
