@@ -117,6 +117,9 @@
 		qcom,master-en = <0>;
 	};
 };
+&pm660_tz {
+	io-channels = <&pm660_vadc ADC_DIE_TEMP>;
+};
 &pm660_charger {
 	qcom,battery-data = <&clover_batterydata>;
 	qcom,usb-icl-ua = <2000000>;
